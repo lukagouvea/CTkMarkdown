@@ -378,7 +378,8 @@ class CTkMarkdown(ctk.CTkTextbox):
         text = text.replace(' ', '-')   # substitui espaço a espaço, sem colapsar
         return text
 
-    def _insert_link(self, text: str, url: str, base_tag: str | None = None):
+    def _insert_link(self, text: str, url: str, base_tag: str | None = None,
+                     styles: tuple[str, ...] = ()):
         """
         Insere texto de link com uma tag única para binding de evento.
         - URLs externas (http/https): abre no navegador.
@@ -407,8 +408,7 @@ class CTkMarkdown(ctk.CTkTextbox):
             lambda e: self.configure(cursor='arrow')
         )
 
-        tags = (tag_name, base_tag) if base_tag else (tag_name,)
-        self.insert(tk.END, text, tags)
+        self._insert_formatted_text(text, base_tag, styles + (tag_name,))
 
     def _handle_link_click(self, url: str):
         """Trata clique em link: externo abre navegador, interno faz scroll."""
@@ -628,45 +628,67 @@ class CTkMarkdown(ctk.CTkTextbox):
     #  Formatação inline
     # ──────────────────────────────────────────────
 
-    def _insert_formatted_text(self, text: str, base_tag: str | None = None):
-        """Insere texto com formatação inline (negrito, itálico, links, etc.)."""
-        pattern = re.compile(
-            r'(?P<bold_italic>\*\*\*(?P<bi_text>.+?)\*\*\*|___(?P<bi_text2>.+?)___)'
-            r'|(?P<bold>\*\*(?P<b_text>.+?)\*\*|__(?P<b_text2>.+?)__)'
-            r'|(?P<italic>\*(?P<i_text>.+?)\*|_(?P<i_text2>.+?)_)'
-            r'|(?P<strike>~~(?P<s_text>.+?)~~)'
-            r'|(?P<code>`(?P<c_text>[^`]+)`)'
-            r'|(?P<image>!\[(?P<img_alt>[^\]]*)\]\((?P<img_url>[^)]+)\))'
-            r'|(?P<link>\[(?P<l_text>[^\]]+)\]\((?P<l_url>[^)]+)\))'
-        )
+    # Um caractere de conteúdo; trechos de `código` contam como uma unidade,
+    # para que os delimitadores dentro deles sejam ignorados
+    _INLINE_CHAR = r'(?:`[^`]+`|`(?![^`]+`)|[^`])'
+
+    # '_' só delimita nas bordas de palavras (snake_case fica intacto)
+    _INLINE_PATTERN = re.compile(
+        rf'(?P<bold_italic>\*\*\*(?P<bi_text>{_INLINE_CHAR}+?)\*\*\*'
+        rf'|(?<!\w)___(?P<bi_text2>{_INLINE_CHAR}+?)___(?!\w))'
+        # (?!\*(?!\*)): em '**a *b***', o primeiro '*' do final fecha o itálico
+        rf'|(?P<bold>\*\*(?P<b_text>{_INLINE_CHAR}+?)\*\*(?!\*(?!\*))'
+        rf'|(?<!\w)__(?P<b_text2>{_INLINE_CHAR}+?)__(?!\w))'
+        # o itálico pode conter **negrito**
+        r'|(?P<italic>\*(?![\s*])(?P<i_text>(?:\*\*[^*]+\*\*|`[^`]+`|`(?![^`]+`)|[^*`])+?)(?<!\s)\*'
+        rf'|(?<!\w)_(?![\s_])(?P<i_text2>{_INLINE_CHAR}+?)(?<!\s)_(?!\w))'
+        rf'|(?P<strike>~~(?P<s_text>{_INLINE_CHAR}+?)~~)'
+        r'|(?P<code>`(?P<c_text>[^`]+)`)'
+        r'|(?P<image>!\[(?P<img_alt>[^\]]*)\]\((?P<img_url>[^)]+)\))'
+        r'|(?P<link>\[(?P<l_text>[^\]]+)\]\((?P<l_url>[^)]+)\))'
+    )
+
+    # (grupo, tag, grupos com o conteúdo)
+    _INLINE_STYLES = (
+        ('bold_italic', 'bold_italic', ('bi_text', 'bi_text2')),
+        ('bold', 'bold', ('b_text', 'b_text2')),
+        ('italic', 'italic', ('i_text', 'i_text2')),
+        ('strike', 'strikethrough', ('s_text',)),
+    )
+
+    @staticmethod
+    def _add_style(styles: tuple[str, ...], tag: str) -> tuple[str, ...]:
+        """Acrescenta um estilo aos já ativos."""
+        font_tags = ('bold', 'italic', 'bold_italic')
+        if tag in font_tags:
+            # O Tk só aplica a fonte de uma tag, então negrito + itálico viram uma só
+            for active in styles:
+                if active in font_tags and active != tag:
+                    return tuple('bold_italic' if t == active else t for t in styles)
+        return styles if tag in styles else styles + (tag,)
+
+    def _insert_formatted_text(self, text: str, base_tag: str | None = None,
+                               styles: tuple[str, ...] = ()):
+        """
+        Insere texto com formatação inline (negrito, itálico, links, etc.).
+        O conteúdo de cada formatação é interpretado recursivamente, com
+        `styles` acumulando as tags ativas.
+        """
+        def put(content: str, active: tuple[str, ...]):
+            tags = active + (base_tag,) if base_tag else active
+            if tags:
+                self.insert(tk.END, content, tags)
+            else:
+                self.insert(tk.END, content)
 
         last_end = 0
-        for match in pattern.finditer(text):
+        for match in self._INLINE_PATTERN.finditer(text):
             start, end = match.span()
             if start > last_end:
-                plain = text[last_end:start]
-                self.insert(tk.END, plain, base_tag) if base_tag else self.insert(tk.END, plain)
+                put(text[last_end:start], styles)
 
-            if match.group('bold_italic'):
-                content = match.group('bi_text') or match.group('bi_text2')
-                tags = ('bold_italic', base_tag) if base_tag else ('bold_italic',)
-                self.insert(tk.END, content, tags)
-            elif match.group('bold'):
-                content = match.group('b_text') or match.group('b_text2')
-                tags = ('bold', base_tag) if base_tag else ('bold',)
-                self.insert(tk.END, content, tags)
-            elif match.group('italic'):
-                content = match.group('i_text') or match.group('i_text2')
-                tags = ('italic', base_tag) if base_tag else ('italic',)
-                self.insert(tk.END, content, tags)
-            elif match.group('strike'):
-                content = match.group('s_text')
-                tags = ('strikethrough', base_tag) if base_tag else ('strikethrough',)
-                self.insert(tk.END, content, tags)
-            elif match.group('code'):
-                content = match.group('c_text')
-                tags = ('code_inline', base_tag) if base_tag else ('code_inline',)
-                self.insert(tk.END, content, tags)
+            if match.group('code'):
+                put(match.group('c_text'), self._add_style(styles, 'code_inline'))
             elif match.group('image'):
                 self._insert_image(match.group('img_alt'), match.group('img_url'))
             elif match.group('link'):
@@ -674,14 +696,25 @@ class CTkMarkdown(ctk.CTkTextbox):
                 self._insert_link(
                     match.group('l_text'),
                     match.group('l_url'),
-                    base_tag
+                    base_tag,
+                    styles
                 )
+            else:
+                for group, tag, content_groups in self._INLINE_STYLES:
+                    if match.group(group):
+                        content = next(match.group(g) for g in content_groups if match.group(g))
+                        inner = self._add_style(styles, tag)
+                        if inner != styles:
+                            self._insert_formatted_text(content, base_tag, inner)
+                        else:
+                            # estilo já ativo: nada a acrescentar (e limita a recursão)
+                            put(content, styles)
+                        break
 
             last_end = end
 
         if last_end < len(text):
-            remaining = text[last_end:]
-            self.insert(tk.END, remaining, base_tag) if base_tag else self.insert(tk.END, remaining)
+            put(text[last_end:], styles)
 
     # ──────────────────────────────────────────────
     #  Blocos de código com botão copiar  ← NOVIDADE
