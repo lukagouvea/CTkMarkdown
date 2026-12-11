@@ -294,6 +294,10 @@ class CTkMarkdown(ctk.CTkTextbox):
 
         self._apply_theme()
 
+        # Mantém a seleção acima das tags com background próprio (código, citação...),
+        # senão o destaque da seleção fica invisível nelas
+        self._textbox.tag_raise('sel')
+
     def _get_mode(self, mode=None):
         if mode is None:
             mode = ctk.get_appearance_mode()
