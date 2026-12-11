@@ -140,7 +140,7 @@ class CTkMarkdown(ctk.CTkTextbox):
         def is_valid_type_scale(x):
             try:
                 return float(x) >= 0
-            except ValueError:
+            except (TypeError, ValueError):
                 return False
         if (isinstance(type_scale,dict)):
             self._type_scale = {key: (type_scale[key] if (is_valid_type_scale(type_scale.get(key))) else value) 
