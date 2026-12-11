@@ -1,6 +1,6 @@
 # ctk-markdown
 
-![python](https://img.shields.io/badge/python-3.9%2B-blue)
+![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![customtkinter](https://img.shields.io/badge/customtkinter-required-1f6feb)
 ![status](https://img.shields.io/badge/status-alpha-orange)
 ![PyPI - License](https://img.shields.io/badge/license-MIT-blue)
@@ -15,6 +15,9 @@
 - Clickable external links (opens in default browser)
 - Internal anchor navigation (click a link to scroll to a specific section heading)
 - Copy button for code blocks
+- Images from local files or URLs
+- Nested inline formatting (e.g. bold text inside a link)
+- Customizable fonts and type scale, with support for `ctk.set_widget_scaling`
 - Theme-aware colors and responsive tables for light and dark appearance modes
 
 ## 📦 Installation
@@ -40,6 +43,17 @@ renderer.set_markdown("""# Title\nText with *italic* and **bold**.""")
 app.mainloop()
 ```
 
+### Fonts and sizes
+
+```python
+renderer = CTkMarkdown(
+    frame,
+    font=("Arial", 15),  # body text
+    fonts={"header": "Georgia", "code": "Courier New"},  # or a single name for all elements
+    type_scale={"h1": 2, "code_block": 0.9},  # relative to the body text
+)
+```
+
 ## 🧠 How it works
 
 The widget inherits from `CTkTextbox`. Markdown parsing is done line by line and uses Tkinter text tags for styling. Theme colors are applied based on the current CustomTkinter appearance mode.
@@ -61,7 +75,6 @@ Contributions are welcome!
 
 Ideas:
 - More language grammars for code highlighting
-- Image support
 
 ## Update to _insert_table
 1. The font passed to __init__ is used with the table, headers and cells
