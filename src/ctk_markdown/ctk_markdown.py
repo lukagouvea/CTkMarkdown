@@ -539,6 +539,12 @@ class CTkMarkdown(ctk.CTkTextbox):
         self._images = []  # Evita garbage collection das imagens
 
         self.configure(state='normal')
+
+        # Destrói os widgets embutidos pelo tkinter antes de apagar o texto. Se só o
+        # Tk os apagasse, o CTkLabel das imagens seguiria registrado no customtkinter
+        # e set_widget_scaling() quebraria ao tentar redimensioná-lo
+        for name in self._textbox.window_names():
+            self._textbox.nametowidget(name).destroy()
         self.delete("0.0", "end")
 
         # since we delete all content, 
