@@ -695,7 +695,7 @@ class CTkMarkdown(ctk.CTkTextbox):
         c = self._theme_colors[mode]
 
         # Frame que contém label de linguagem + botão copiar
-        header_frame = tk.Frame(self, bg=c['code_block_bg'])
+        header_frame = tk.Frame(self._textbox, bg=c['code_block_bg'])
 
         all_widgets: list[tuple[tk.Label, str]] = []
 
@@ -726,10 +726,16 @@ class CTkMarkdown(ctk.CTkTextbox):
         def copy_to_clipboard(code_content=code):
             self.clipboard_clear()
             self.clipboard_append(code_content)
-            copy_btn.configure(text='✓', bg=c['copy_btn_active_bg'], fg=c['copy_btn_active_fg']) # Copiado!
-            self.after(1500, lambda: copy_btn.configure(
-                text='⎘', bg=c['copy_btn_bg'], fg=c['copy_btn_fg'] # Copiar
-            ))
+            tc = self._theme_colors[self._get_mode()]
+            copy_btn.configure(text='✓', bg=tc['copy_btn_active_bg'], fg=tc['copy_btn_active_fg']) # Copiado!
+
+            def restore_button():
+                # o tema pode ter mudado ou o conteúdo sido re-renderizado nesse meio tempo
+                if copy_btn.winfo_exists():
+                    copy_btn.configure(text='⎘') # Copiar
+                    update_code_theme()
+
+            self.after(1500, restore_button)
 
         copy_btn = tk.Button(
             header_frame,
@@ -740,6 +746,7 @@ class CTkMarkdown(ctk.CTkTextbox):
             activebackground=c['copy_btn_active_bg'],
             activeforeground=c['copy_btn_active_fg'],
             relief='flat',
+            highlightthickness=0, # sem a borda nativa do Tk em volta do botão
             padx=self._scale_tag(8/15), pady=self._scale_tag(3/15),
             cursor='hand2',
             command=copy_to_clipboard
@@ -760,6 +767,24 @@ class CTkMarkdown(ctk.CTkTextbox):
             self.insert(tk.END, code + '\n', 'code_block')
 
         self.insert(tk.END, '\n')
+
+        # registra callback para atualização de tema
+        def update_code_theme(new_mode=None, widgets=all_widgets, frame=header_frame):
+            tc = self._theme_colors[self._get_mode(new_mode)]
+            frame.configure(bg=tc['code_block_bg'])
+            for widget, role in widgets:
+                if role == 'btn':
+                    widget.configure(bg=tc['copy_btn_bg'], fg=tc['copy_btn_fg'],
+                                     activebackground=tc['copy_btn_active_bg'],
+                                     activeforeground=tc['copy_btn_active_fg'])
+                elif self._use_tk:
+                    widget.configure(bg=tc['code_block_bg'], fg=tc['code_comment'])
+                else:
+                    widget.configure(bg_color=tc['code_block_bg'], fg_color=tc['code_block_bg'],
+                                     text_color=tc['code_comment'])
+
+        ctk.AppearanceModeTracker.add(update_code_theme, self)
+        self._appearance_callbacks.append(update_code_theme)
 
         # registers callback for scale updates
         def update_code_scale(new_window_scale=None, new_widget_scale=None, widgets=all_widgets):
@@ -870,7 +895,7 @@ class CTkMarkdown(ctk.CTkTextbox):
         c = self._theme_colors[mode]
 
         # O bg do frame age como cor de borda entre células
-        table_frame = tk.Frame(self, bg=c['table_border'], padx=0, pady=0)
+        table_frame = tk.Frame(self._textbox, bg=c['table_border'], padx=0, pady=0)
 
         # Trata o scroll do mouse para não travar sobre a tabela
         def forward_scroll(event):
