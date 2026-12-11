@@ -495,6 +495,41 @@ class CTkMarkdown(ctk.CTkTextbox):
     #  Renderização principal
     # ──────────────────────────────────────────────
 
+    _SETEXT_UNDERLINE = re.compile(r'^ {0,3}(=+|-+)\s*$')
+
+    @staticmethod
+    def _is_container_line(line: str) -> bool:
+        """Indica se a linha é de citação ou item de lista."""
+        return (line.strip().startswith('>')
+                or re.match(r'^\s*([-*+]|\d+\.)\s+.+$', line) is not None)
+
+    @classmethod
+    def _is_table_start(cls, lines: list[str], i: int) -> bool:
+        """Indica se uma tabela começa na linha i (cabeçalho seguido do separador)."""
+        return ('|' in lines[i] and i + 1 < len(lines)
+                and re.match(r'^[\s|:-]+$', lines[i + 1]) is not None
+                and not cls._SETEXT_UNDERLINE.match(lines[i + 1]))
+
+    @classmethod
+    def _is_paragraph_line(cls, lines: list[str], i: int) -> bool:
+        """Indica se a linha i é texto comum, e não início de outro bloco."""
+        line = lines[i]
+        text = line.strip()
+        return not (
+            not text
+            or text.startswith('```')
+            or re.match(r'^(-{3,}|\*{3,}|_{3,})$', text)
+            or re.match(r'^#{1,6}\s+.+$', text)
+            or cls._is_container_line(line)
+            or cls._is_table_start(lines, i)
+        )
+
+    def _insert_heading(self, content: str, level: int):
+        """Insere um heading, registrando a âncora antes do texto."""
+        self._register_heading_anchor(content)
+        self._insert_formatted_text(content, f'h{level}')
+        self.insert(tk.END, '\n')
+
     def _render_markdown(self, text: str):
         """Processa e renderiza Markdown."""
         # Reinicia estado de links/âncoras a cada render
@@ -520,6 +555,7 @@ class CTkMarkdown(ctk.CTkTextbox):
         in_code_block = False
         code_block_content: list[str] = []
         code_language = ""
+        paragraph_end = 0  # até esta linha, o parágrafo atual já foi verificado
 
         while i < len(lines):
             line = lines[i]
@@ -549,14 +585,12 @@ class CTkMarkdown(ctk.CTkTextbox):
                 i += 1
                 continue
 
-            # Headings  ← registra âncora antes de inserir
+            # Headings
             header_match = re.match(r'^\s*(#{1,6})\s+(.+)$', line)
             if header_match:
                 level = len(header_match.group(1))
                 content = header_match.group(2)
-                self._register_heading_anchor(content)   # ← novo
-                self._insert_formatted_text(content, f'h{level}')
-                self.insert(tk.END, '\n')
+                self._insert_heading(content, level)
                 i += 1
                 continue
 
@@ -604,8 +638,27 @@ class CTkMarkdown(ctk.CTkTextbox):
                 i += 1
                 continue
 
+            # Heading setext: parágrafo sublinhado com === (h1) ou --- (h2)
+            if i >= paragraph_end and self._is_paragraph_line(lines, i):
+                # Texto logo após lista/citação ainda pertence a ela; aí o --- é só uma linha
+                after_container = i > 0 and self._is_container_line(lines[i - 1])
+                paragraph_end = i + 1
+                while (paragraph_end < len(lines)
+                       and not self._SETEXT_UNDERLINE.match(lines[paragraph_end])
+                       and self._is_paragraph_line(lines, paragraph_end)):
+                    paragraph_end += 1
+                underline = (self._SETEXT_UNDERLINE.match(lines[paragraph_end])
+                             if paragraph_end < len(lines) else None)
+                if underline and not after_container:
+                    level = 1 if underline.group(1)[0] == '=' else 2
+                    content = ' '.join(l.strip() for l in lines[i:paragraph_end])
+                    self._insert_heading(content, level)
+                    i = paragraph_end + 1
+                    paragraph_end = i
+                    continue
+
             # Tabela
-            if '|' in line and i + 1 < len(lines) and re.match(r'^[\s|:-]+$', lines[i + 1]):
+            if self._is_table_start(lines, i):
                 table_lines = []
                 while i < len(lines) and '|' in lines[i]:
                     table_lines.append(lines[i])
