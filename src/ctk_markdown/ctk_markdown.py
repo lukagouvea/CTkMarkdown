@@ -100,13 +100,14 @@ class CTkMarkdown(ctk.CTkTextbox):
         self._link_counter = 0      # contador para gerar tags únicas por link
         self._link_tags: list[str] = []  # nomes das tags de link criadas
         self._anchors: dict[str, str] = {}  # slug → nome do mark no textbox
+        self._images: list[ctk.CTkImage]
 
         # --- font ---
         self._fonts = {        
             'header': 'Segoe UI',
             'quote': 'Segoe UI',
             'list': 'Segoe UI',
-            'table': 'Segoe UI',
+            'table': tkfont.Font(font=self._textbox.cget('font')).cget('family'),
             'code': 'Consolas',
         }
         if (isinstance(fonts,str)):
@@ -133,8 +134,8 @@ class CTkMarkdown(ctk.CTkTextbox):
             'code_ui': 9/15, # lang_label & copy_btn
             'blockquote': 1,
             'list_number': 1, 
-            'table_header': 10/15,
-            'table_cell': 10/15,
+            'table_header': 1,
+            'table_cell': 1,
         }
         def is_valid_type_scale(x):
             try:
@@ -373,7 +374,7 @@ class CTkMarkdown(ctk.CTkTextbox):
         text = text.replace(' ', '-')   # substitui espaço a espaço, sem colapsar
         return text
 
-    def _insert_link(self, text: str, url: str, base_tag: str = None):
+    def _insert_link(self, text: str, url: str, base_tag: str | None = None):
         """
         Insere texto de link com uma tag única para binding de evento.
         - URLs externas (http/https): abre no navegador.
@@ -513,7 +514,7 @@ class CTkMarkdown(ctk.CTkTextbox):
         lines = text.split('\n')
         i = 0
         in_code_block = False
-        code_block_content = []
+        code_block_content: list[str] = []
         code_language = ""
 
         while i < len(lines):
@@ -623,7 +624,7 @@ class CTkMarkdown(ctk.CTkTextbox):
     #  Formatação inline
     # ──────────────────────────────────────────────
 
-    def _insert_formatted_text(self, text: str, base_tag: str = None):
+    def _insert_formatted_text(self, text: str, base_tag: str | None = None):
         """Insere texto com formatação inline (negrito, itálico, links, etc.)."""
         pattern = re.compile(
             r'(?P<bold_italic>\*\*\*(?P<bi_text>.+?)\*\*\*|___(?P<bi_text2>.+?)___)'
@@ -847,8 +848,12 @@ class CTkMarkdown(ctk.CTkTextbox):
         if len(table_lines) < 2:
             return
 
+        def table_text(text: str) -> str:
+            return re.sub(r'<br\s*/?>', '\n', text, flags=re.IGNORECASE)
+        
         header_line = table_lines[0].strip().strip('|')
-        headers = [c.strip() for c in header_line.split('|')]
+        #headers = [c.strip() for c in header_line.split('|')]
+        headers =  [table_text(c.strip()) for c in header_line.split('|')]
 
         rows = []
         for line in table_lines[2:]:
@@ -910,14 +915,16 @@ class CTkMarkdown(ctk.CTkTextbox):
         for row_idx, row in enumerate(rows):
             role = 'alt' if row_idx % 2 == 1 else 'cell'
             for col_idx in range(len(headers)):
-                cell_text = row[col_idx] if col_idx < len(row) else ""
+                cell_text = table_text(row[col_idx]) if col_idx < len(row) else ""
+                cell_text = re.sub(r'<br\s*/?>', '\n', cell_text, flags=re.IGNORECASE)                
                 bg = c['table_row_alt_bg'] if role == 'alt' else c['table_cell_bg']
                 if self._use_tk:
                     lbl = tk.Label(
                         table_frame, text=cell_text,
                         font=(self._fonts['table'], self._scale_tag(self._type_scale['table_cell'])), # 10
                         bg=bg, fg=c['table_cell_fg'],
-                        padx=self._scale_tag(10/15), pady=self._scale_tag(5/15), relief='flat', anchor='w'
+                        padx=self._scale_tag(10/15), pady=self._scale_tag(5/15), relief='flat', anchor='nw',
+                        justify='left', wraplength=round(self._apply_widget_scaling(500))
                     )
                     lbl.grid(row=row_idx+1, column=col_idx, sticky='nsew', padx=1, pady=1)
                 else: 
@@ -927,7 +934,8 @@ class CTkMarkdown(ctk.CTkTextbox):
                         bg_color=bg,
                         fg_color=bg,
                         text_color=c['table_cell_fg'],
-                        corner_radius=0,height=0
+                        corner_radius=0,height=0,
+                        anchor='nw', justify='left', wraplength=500
                     )
                     lbl.grid(row=row_idx+1, column=col_idx, sticky='nsew', padx=1, pady=1,
                             ipadx=self._scale_tag(10/15), ipady=self._scale_tag(5/15)
@@ -964,7 +972,8 @@ class CTkMarkdown(ctk.CTkTextbox):
                                     )
                     else:
                         lbl.configure(font=(self._fonts['table'], self._scale_tag(self._type_scale['table_cell'])),
-                                    padx=self._scale_tag(10/15), pady=self._scale_tag(5/15)
+                                    padx=self._scale_tag(10/15), pady=self._scale_tag(5/15),
+                                    wraplength=round(self._apply_widget_scaling(500))
                                     )
                 pass
 
